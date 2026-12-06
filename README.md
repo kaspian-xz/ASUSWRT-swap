@@ -9,21 +9,29 @@ When transferring large files over **Samba (SMB)** or **FTP** to an external USB
 ### Challenges on Stock Firmware
 
 1. **No JFFS custom scripts:** Stock ASUSWRT does not execute `/jffs/scripts/post-mount`.
+
 2. **Blocked NVRAM hooks:** Modern stock firmware versions ignore `nvram set script_usbmount=...` for security reasons.
+
 3. **`asusware` service filtering:** Even if you initialize the `asusware` environment on the USB drive, the startup manager (`app_init_run.sh`) only runs `init.d` scripts that belong to registered packages with `Enabled: yes` inside `lib/ipkg/info/*.control`.
 
 ### The Solution
 
 1. Format the primary data partition as native **`ext4`** (eliminates CPU/RAM overhead caused by proprietary NTFS/exFAT drivers).
+
 2. Use a dedicated **`swap` partition** (or swap file) and lower `vm.swappiness` to `10`.
+
 3. Bootstrap the `asusware` directory structure once via **Download Master** (which can be completely uninstalled after creating our custom package).
-4. Register a dummy **`swap.control`** package metadata file in `ipkg/info/` so the stock firmware natively executes our **`S99swap`** init script on every boot.
+
+4. Register a dummy **`swap.control`** package metadata file (and `swap.list`) in `ipkg/info/` so the stock firmware natively executes our **`S99swap`** init script on every boot.
 
 ## Prerequisites
 
 * An ASUS router running **stock ASUSWRT firmware** with **SSH enabled** (*Administration -> System -> Enable SSH*).
+
 * An external USB drive connected to the router with:
+
   * **Partition 1 (`/dev/sda1`):** Formatted as `ext4` (labeled `data`, mounted at `/tmp/mnt/data`).
+
   * **Partition 2 (`/dev/sda2`):** Formatted as `linux-swap` (e.g., 1–2 GB).
 
 ## Step-by-Step Setup
@@ -47,6 +55,7 @@ mkswap /dev/sda2
 To make the router automatically mount and execute services from your USB drive at boot:
 
 1. Open the router Web UI and go to **USB Application -> Download Master**.
+
 2. Click **Install** and select your USB drive (`/tmp/mnt/data`). This creates the `/tmp/mnt/data/asusware.arm/` directory structure.
 
 *(Note: Keep Download Master installed until you complete Steps 3 and 4 so its uninstaller does not remove the newly created `asusware.arm` directory tree).*
@@ -104,9 +113,9 @@ chmod 755 /tmp/mnt/data/asusware.arm/etc/init.d/S99swap
 
 *(Tip: Set `ENABLE_LOG=1` while debugging to trace boot arguments such as `start`, `stop`, or `firewall-start` in `swap.log`).*
 
-### 4. Register the Package Metadata (`swap.control`)
+### 4. Register the Package Metadata (`swap.control` & `swap.list`)
 
-Stock ASUSWRT ignores standalone scripts in `init.d` during boot unless they match an enabled package in `lib/ipkg/info/`. Create `swap.control` to register `S99swap`:
+Stock ASUSWRT ignores standalone scripts in `init.d` during boot unless they match an enabled package in `lib/ipkg/info/`. Create `swap.control` and `swap.list` to properly register `S99swap` in `ipkg`:
 
 ```bash
 cat << 'EOF' > /tmp/mnt/data/asusware.arm/lib/ipkg/info/swap.control
@@ -125,15 +134,18 @@ Suggests:
 Conflicts: 
 Enabled: yes
 EOF
+
+echo "/opt/etc/init.d/S99swap" > /tmp/mnt/data/asusware.arm/lib/ipkg/info/swap.list
 ```
 
 *(Note: Ensure the `Package:` name `swap` matches the suffix of your `S99swap` script, and check your architecture folder name — `asusware.arm` on ARM-based routers).*
 
 ### 5. Clean Up Download Master
 
-Once `S99swap` and `swap.control` are in place:
+Once `S99swap`, `swap.control`, and `swap.list` are in place:
 
 1. Go back to **USB Application -> Download Master** in the router Web UI and click **Uninstall**.
+
 2. The uninstaller removes Download Master and its dependencies (`asuslighttpd`, etc.) to free up disk space and RAM, while leaving your `asusware.arm` structure and custom `swap` package intact.
 
 ## Verification
@@ -155,5 +167,7 @@ cat /proc/sys/vm/swappiness
 Expected output:
 
 * `free -m` shows your swap partition size under the `Swap:` row.
+
 * `cat /proc/swaps` lists `/dev/sda2` as an active `partition`.
+
 * `cat /proc/sys/vm/swappiness` outputs `10`.
